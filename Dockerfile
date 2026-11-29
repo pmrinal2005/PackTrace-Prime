@@ -13,7 +13,7 @@ COPY services/src ./src
 RUN npm run build && npm prune --omit=dev
 
 # ---- runtime stage ----
-FROM node:20-alpine
+FROM node:22-alpine
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=build /build/node_modules ./node_modules
