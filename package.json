@@ -2,24 +2,24 @@
   "name": "nextjs-postgresql-template",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 0.0.0.0 --port 3000",
+    "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.45.0",
+    "@supabase/supabase-js": "^2.119.2",
     "clsx": "^2.1.1",
     "dotenv": "17.3.1",
     "drizzle-orm": "0.45.2",
     "framer-motion": "^14.14.0",
-    "lucide-react": "^1.83.0",
-    "next": "^15.5.29",
+    "lucide-react": "^1.84.0",
+    "next": "16.4.2",
     "pg": "8.20.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "tailwind-merge": "^3.4.0",
+    "tailwind-merge": "^3.7.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

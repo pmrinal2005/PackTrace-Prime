@@ -1,5 +1,6 @@
 import { createKafka, onShutdown, runConsumer } from '../shared/kafka';
 import { seedIfEmpty, segmentKey, swapKey, pruneOnce } from '../shared/seeder';
+import { supabasePreflight } from '../shared/preflight';
 import { getSupabase, insertRows, sbRun, upsertRows } from '../shared/supabase';
 import { GROUPS, TOPICS } from '../shared/topics';
 import type { BatteryPassport, CustodySegment, HarshEvent, PipelineStats, SegmentUpdate, StreamEvent, SwapEvent, ThermalAlert, UiEnvelope, VehiclePos, VerdictNote } from '../shared/types';
@@ -16,6 +17,7 @@ const SOH_MS = 5 * 60_000;
 export async function startSinkbridge() {
   const kafka = createKafka('packtrace-sinkbridge');
   if (getSupabase()) {
+    await supabasePreflight(SVC); // loud, actionable log lines if the key is wrong or GRANTs are missing (never throws)
     // idempotent: seeds the 14-day baseline only when battery_passports is empty (retry while schema is being applied)
     for (let i = 0; i < 5; i++) {
       try { await seedIfEmpty(); break; } catch (e) { log(SVC, `seed attempt ${i + 1} failed: ${(e as Error).message}`); await sleep(3000); }

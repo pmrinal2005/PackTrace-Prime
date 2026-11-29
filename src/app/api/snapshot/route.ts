@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createSim } from '@/lib/mock';
-import { liveSupabase } from '@/lib/supabase-server';
+import { diagnose, keyRole, liveSupabase } from '@/lib/supabase-server';
 import type { BatteryPassport, CustodySegment, HarshEvent, HistoryPoint, PipelineStats, Snapshot, SohPoint, SwapEvent, ThermalAlert, VehiclePos, VerdictNote } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,15 @@ export const dynamic = 'force-dynamic';
 const H = 3600_000;
 const NO_STORE = { 'Cache-Control': 'no-store, max-age=0' };
 
-const fallback = (why: string) => NextResponse.json(createSim().snapshot(), { headers: { ...NO_STORE, 'X-PackTrace-Source': why } });
+/**
+ * Simulator snapshot used ONLY when live data is unavailable. It is always labelled:
+ *   X-PackTrace-Source: fallback-sim    → live read worked but the DB is empty (first boot, sink not seeded yet)
+ *   X-PackTrace-Source: fallback-error  → live read FAILED (wrong key / missing GRANTs / schema / network)
+ *   X-PackTrace-Reason: <diagnosis code> → see /api/health for the human-readable hint
+ * The client shows a banner for both and keeps retrying, so the dashboard heals itself once the cause is fixed.
+ */
+const fallback = (source: 'fallback-sim' | 'fallback-error', reason = 'EMPTY_DB') =>
+  NextResponse.json(createSim().snapshot(), { headers: { ...NO_STORE, 'X-PackTrace-Source': source, 'X-PackTrace-Reason': reason } });
 
 export async function GET() {
   // mock mode (default) or Supabase unconfigured → today's behaviour, untouched
@@ -33,8 +41,18 @@ export async function GET() {
       sb.rpc('packtrace_soh_history', { p_since_ms: now - 14 * 24 * H, p_bucket_ms: 3 * H }),
     ]);
 
+    // a failed core read is NOT the same as an empty DB — surface it instead of silently masking it
+    const failed = [pass, veh, seg, alerts, notes, swaps, pipe, latest].find((r) => r.error);
+    if (failed?.error) {
+      const d = diagnose(failed.error as { message?: string; code?: string }, keyRole());
+      console.error(`[snapshot] live read failed (${d.code}): ${failed.error.message} — ${d.hint}`);
+      return fallback('fallback-error', d.code);
+    }
     const batteries = (pass.data ?? []).map((r) => r.payload as BatteryPassport);
-    if (!batteries.length) return fallback('fallback-sim'); // very first boot: sinkbridge has not seeded yet
+    if (!batteries.length) {
+      console.warn('[snapshot] battery_passports is empty — packtracesinkbridge has not seeded/written yet; serving labelled simulator snapshot');
+      return fallback('fallback-sim', 'EMPTY_DB'); // very first boot: sinkbridge has not seeded yet
+    }
 
     let history = (thermal.data ?? {}) as Record<string, HistoryPoint[]>;
     let sohMap = (soh.data ?? {}) as Record<string, SohPoint[]>;
@@ -67,9 +85,10 @@ export async function GET() {
       escalated: alertRows.filter((r) => r.escalated).map((r) => (r.payload as ThermalAlert).alert_id),
       latestEventId: Number(latest.data?.[0]?.id ?? 0),
     };
-    return NextResponse.json(snapshot, { headers: { ...NO_STORE, 'X-PackTrace-Source': 'supabase' } });
+    return NextResponse.json(snapshot, { headers: { ...NO_STORE, 'X-PackTrace-Source': 'supabase', 'X-PackTrace-Reason': 'OK' } });
   } catch (e) {
-    console.error('[snapshot] live read failed, serving simulator fallback:', (e as Error).message);
-    return fallback('fallback-sim');
+    const d = diagnose({ message: (e as Error).message }, keyRole());
+    console.error(`[snapshot] live read threw (${d.code}): ${(e as Error).message}`);
+    return fallback('fallback-error', d.code);
   }
 }

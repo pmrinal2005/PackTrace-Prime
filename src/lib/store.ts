@@ -58,6 +58,8 @@ const act = (action: 'ackAlert' | 'ackBattery' | 'escalate' | 'togglePin' | 'fla
       })
     : api(ms);
 
+export type DataSource = 'mock' | 'supabase' | 'fallback-sim' | 'fallback-error';
+
 interface State {
   ready: boolean;
   batteries: Record<string, BatteryPassport>;
@@ -74,6 +76,11 @@ interface State {
   fresh: Partial<Record<Topic, number>>;
   connection: 'live' | 'reconnecting';
   lastEventAt: number;
+  /** where the current snapshot came from: simulator (mock mode) | real Supabase | labelled simulator fallback (live mode, no live data) */
+  dataSource: DataSource;
+  dataReason: string | null;
+  /** last server-reported stream problem (e.g. live_event_log unreadable); cleared when events flow again */
+  streamIssue: { code: string; message: string } | null;
   newNoteAt: number;
   bellAt: number;
   edgeFlashAt: number;
@@ -105,6 +112,8 @@ interface State {
   hydrate(s: Snapshot): void;
   applyBatch(e: StreamEvent[]): void;
   setConnection(c: 'live' | 'reconnecting'): void;
+  setDataSource(source: DataSource, reason?: string | null): void;
+  setStreamIssue(issue: { code: string; message: string } | null): void;
   select(id: string): void;
   set(p: Partial<State>): void;
   toast(t: Omit<Toast, 'id'>): void;
@@ -132,6 +141,9 @@ export const useStore = create<State>((set, get) => ({
   fresh: {},
   connection: 'live',
   lastEventAt: Date.now(),
+  dataSource: 'mock',
+  dataReason: null,
+  streamIssue: null,
   newNoteAt: 0,
   bellAt: 0,
   edgeFlashAt: 0,
@@ -366,6 +378,8 @@ export const useStore = create<State>((set, get) => ({
   },
 
   setConnection: (connection) => set({ connection }),
+  setDataSource: (dataSource, dataReason = null) => set({ dataSource, dataReason }),
+  setStreamIssue: (streamIssue) => set({ streamIssue }),
   select: (id) => set({ selectedBatteryId: id, window: null }),
   set: (p) => set(p as never),
   toast(t) {

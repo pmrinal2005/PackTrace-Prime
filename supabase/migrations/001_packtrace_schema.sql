@@ -172,3 +172,6 @@ alter table pipeline_stats    enable row level security;
 alter table operator_state    enable row level security;
 alter table live_event_log    enable row level security;
 alter table demo_commands     enable row level security;
+
+-- Fresh installs: the explicit service_role grants live in 002_service_role_grants.sql — run it right after this file
+-- (required on projects created/updated after Supabase's 2026-10-30 "no auto-grants on new public tables" change).

@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { liveSupabase, TOPIC_NAMES } from '@/lib/supabase-server';
+import { diagnose, keyRole, liveSupabase, TOPIC_NAMES } from '@/lib/supabase-server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,8 +37,19 @@ export async function GET(req: NextRequest) {
       };
       req.signal.addEventListener('abort', close);
 
+      let lastWarn = 0;
+      // errors are never swallowed silently: log server-side + tell the client (throttled to once / 15 s)
+      const warn = (msg: string) => {
+        const d = diagnose({ message: msg }, keyRole());
+        if (Date.now() - lastWarn < 15_000) return;
+        lastWarn = Date.now();
+        console.error(`[stream] live_event_log read failed (${d.code}): ${msg}`);
+        send(`event: source-error\ndata: ${JSON.stringify({ code: d.code, message: d.hint || msg })}\n\n`);
+      };
+
       if (cursor === null) {
-        const { data } = await sb.from('live_event_log').select('id').order('id', { ascending: false }).limit(1);
+        const { data, error } = await sb.from('live_event_log').select('id').order('id', { ascending: false }).limit(1);
+        if (error) warn(error.message);
         cursor = Number(data?.[0]?.id ?? 0);
       }
       send(`retry: 400\n: connected\n\n`);
@@ -49,14 +60,15 @@ export async function GET(req: NextRequest) {
         if (closed) return;
         try {
           const { data, error } = await sb.from('live_event_log').select('id,payload').gt('id', cursor!).in('topic', topics).order('id', { ascending: true }).limit(500);
-          if (!error && data?.length) {
+          if (error) warn(error.message);
+          else if (data?.length) {
             for (const r of data) {
               send(`id: ${r.id}\ndata: ${JSON.stringify(r.payload)}\n\n`);
               cursor = Number(r.id);
             }
             lastBeat = Date.now();
           }
-        } catch { /* transient — next tick retries */ }
+        } catch (e) { warn((e as Error).message); /* transient — next tick retries */ }
         const now = Date.now();
         if (now - started >= ROTATE_MS) {
           // graceful rotation: client reopens with the same lastEventId, zero lost events

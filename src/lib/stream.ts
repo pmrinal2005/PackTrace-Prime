@@ -1,5 +1,5 @@
 import { createSim } from './mock';
-import { useStore } from './store';
+import { useStore, type DataSource } from './store';
 import type { Snapshot, StreamEvent } from './types';
 
 /**
@@ -48,7 +48,9 @@ export function startStream() {
     if (!queue.length) return;
     const batch = queue;
     queue = [];
-    useStore.getState().applyBatch(batch);
+    const st = useStore.getState();
+    st.applyBatch(batch);
+    if (st.streamIssue) st.setStreamIssue(null); // events are flowing again
   }, 250);
 
   let stopAdapter = () => {};
@@ -62,9 +64,11 @@ export function startStream() {
     let closed = false;
     let dropped = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let recoverTimer: ReturnType<typeof setInterval> | null = null;
     const topics = 'passport,alert,note,swap,pos,pipeline,segment,harsh';
     const connect = () => {
       if (closed) return;
+      es?.close();
       es = new EventSource(`/api/stream?topics=${topics}${lastId ? `&lastEventId=${lastId}` : ''}`);
       es.onopen = () => {
         attempt = 0;
@@ -79,6 +83,14 @@ export function startStream() {
           /* ignore malformed frame */
         }
       };
+      // server could not read live_event_log (wrong key / missing GRANTs / schema): surface it instead of a silent freeze
+      es.addEventListener('source-error', (e) => {
+        try {
+          useStore.getState().setStreamIssue(JSON.parse((e as MessageEvent).data) as { code: string; message: string });
+        } catch {
+          /* ignore malformed frame */
+        }
+      });
       // server rotates the stream at ~52 s (Vercel 60 s limit): reopen seamlessly, no "Reconnecting" flash
       es.addEventListener('rotate', (e) => {
         const me = e as MessageEvent;
@@ -101,14 +113,23 @@ export function startStream() {
         if (!closed) connect();
       }, ms);
     };
+
+    /** fetch /api/snapshot and record WHICH source served it (supabase vs labelled simulator fallback) */
+    const fetchSnapshot = async () => {
+      const r = await fetch('/api/snapshot', { cache: 'no-store' });
+      if (!r.ok) throw new Error(`snapshot ${r.status}`);
+      const s = (await r.json()) as Snapshot;
+      const source = (r.headers.get('X-PackTrace-Source') ?? 'supabase') as DataSource;
+      return { s, source, reason: r.headers.get('X-PackTrace-Reason') };
+    };
     const loadSnapshot = async () => {
       for (let i = 0; !closed; i++) {
         try {
-          const r = await fetch('/api/snapshot', { cache: 'no-store' });
-          if (!r.ok) throw new Error(`snapshot ${r.status}`);
-          const s = (await r.json()) as Snapshot;
+          const { s, source, reason } = await fetchSnapshot();
           useStore.getState().hydrate(s);
+          useStore.getState().setDataSource(source, reason);
           if (s.latestEventId) lastId = String(s.latestEventId);
+          if (source !== 'supabase') startRecovery();
           return;
         } catch {
           useStore.getState().setConnection('reconnecting');
@@ -116,11 +137,39 @@ export function startStream() {
         }
       }
     };
+    /**
+     * Live mode but Supabase has no usable data (fallback snapshot): re-poll every 10 s. As soon as the real
+     * snapshot is served (key/grants fixed, sink started), hydrate it and re-open the SSE from its cursor —
+     * no hard refresh needed.
+     */
+    const startRecovery = () => {
+      if (recoverTimer || closed) return;
+      recoverTimer = setInterval(async () => {
+        try {
+          const { s, source, reason } = await fetchSnapshot();
+          if (closed) return;
+          if (source !== 'supabase') {
+            useStore.getState().setDataSource(source, reason);
+            return;
+          }
+          if (recoverTimer) clearInterval(recoverTimer);
+          recoverTimer = null;
+          useStore.getState().hydrate(s);
+          useStore.getState().setDataSource('supabase', reason);
+          useStore.getState().setStreamIssue(null);
+          lastId = s.latestEventId ? String(s.latestEventId) : '';
+          connect();
+        } catch {
+          /* keep trying */
+        }
+      }, 10_000);
+    };
     void loadSnapshot().finally(connect);
     stopAdapter = () => {
       closed = true;
       liveDrop = null;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (recoverTimer) clearInterval(recoverTimer);
       es?.close();
     };
   }

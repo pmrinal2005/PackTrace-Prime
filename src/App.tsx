@@ -7,6 +7,7 @@ import { useStore } from '@/lib/store';
 import { useNow } from '@/lib/selectors';
 import { Sidebar, goTo } from './components/shell/Sidebar';
 import { TopBar } from './components/shell/TopBar';
+import { LiveStatusBanner } from './components/shell/LiveStatusBanner';
 import { applyTheme } from './components/shell/ThemeToggle';
 import { HeroPassport } from './components/hero/HeroPassport';
 import { PackAnatomy } from './components/cards/PackAnatomy';
@@ -118,6 +119,7 @@ export default function App() {
         </div>
       </main>
 
+      <LiveStatusBanner />
       <MobileVerdictBar />
       <ReKeyMoment />
       <EdgeLight />

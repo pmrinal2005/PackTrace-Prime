@@ -66,3 +66,13 @@ Go live: apply the SQL migration in Supabase, create the 9 topics in the Condens
 ## Honest limitations
 
 Summarised from ARCHITECTURE.md §6: 30-minute shared-cluster retention (Supabase is the system of record), synthetic telemetry, 120 s bounded lateness, 52 s SSE rotation through a Supabase event log, and stretch contagion gated behind a Go/No-Go check.
+
+## Troubleshooting a "frozen" live dashboard (`Stale Ns`)
+
+1. `GET /api/health` → read `status`, `key.role`, `supabase.error`, `pipeline`, and `diagnosis.{code,hint}`.
+2. `key.role` must be `service_role` (or `sb_secret`). `anon` / `sb_publishable` = wrong key pasted.
+3. `diagnosis.code = MISSING_GRANTS` → run `supabase/migrations/002_service_role_grants.sql` (Supabase stopped auto-granting new `public` tables on 2026-10-30).
+4. `pipeline = empty | stalled` → Supabase is fine; look at the Condense apps (`packtracesinkbridge` logs start with a `preflight` line).
+5. `scripts/verify-live.sh https://<your-app>.vercel.app` runs all of the above plus the snapshot-source header and an SSE sample.
+
+In live mode the dashboard shows a banner whenever it is displaying simulated fallback data or the stream is silent, and it recovers automatically (no hard refresh) once real data is available.
