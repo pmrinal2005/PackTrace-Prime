@@ -14,6 +14,10 @@ py(){ echo "$H" | python3 -c "import sys,json; d=json.load(sys.stdin); print($1)
 case "$(py "d['key']['role']")" in service_role|sb_secret) ok "key role = $(py "d['key']['role']")";; *) bad "key role = $(py "d['key']['role']") (must be service_role / sb_secret)";; esac
 [ "$(py "d['pipeline']")" = "flowing" ]     && ok "pipeline flowing (last event $(py "d['latest_event_age_ms']") ms ago)" || bad "pipeline = $(py "d['pipeline']") | $(py "d.get('diagnosis')")"
 
+echo "1b) /api/health?probe=write (can the Vercel key WRITE to Supabase?)"
+W=$(curl -s -m 25 "$BASE/api/health?probe=write" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('write_probe',{}).get('ok'))" 2>/dev/null)
+[ "$W" = "True" ] && ok "Vercel key can write to Supabase (so an empty/stalled pipeline is a Condense-side problem)" || bad "write probe failed — see /api/health?probe=write → write_probe"
+
 echo "2) /api/snapshot source header"
 SRC=$(curl -s -m 30 -D - -o /dev/null "$BASE/api/snapshot" | tr -d '\r' | grep -i '^x-packtrace-' )
 echo "$SRC" | sed 's/^/    /'

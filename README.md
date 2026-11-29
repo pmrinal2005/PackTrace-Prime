@@ -9,7 +9,7 @@ Live Battery-Passport dashboard for an EV battery-swap fleet in Bengaluru (Confi
 | **Mock** (default, zero-risk fallback) | `NEXT_PUBLIC_MOCK` unset or ≠ `0` | in-browser simulator (`src/lib/mock.ts`) — identical to the original app |
 | **Live** | `NEXT_PUBLIC_MOCK=0` | Condense Kafka (5 apps / 9 topics) → Supabase → Next.js API routes (SSE) |
 
-See **[ARCHITECTURE.md](./ARCHITECTURE.md)** for the diagram, topic inventory, join logic, honest limitations and the demo choreography, and **[user-instructions.md](./user-instructions.md)** for the manual deployment steps.
+See **[ARCHITECTURE.md](./ARCHITECTURE.md)** for the diagram, topic inventory, join logic, honest limitations and the demo choreography, and **[user.md](./user.md)** for the manual deployment steps.
 
 ## Repository layout
 
@@ -44,7 +44,7 @@ npm run build
 npm run dev:all
 ```
 
-Go live: apply the SQL migration in Supabase, create the 9 topics in the Condense portal, deploy the 5 apps, then set `NEXT_PUBLIC_MOCK=0` on Vercel and **redeploy without build cache** (the flag is baked into the client bundle). The full checklist is in `user-instructions.md`.
+Go live: apply the SQL migration in Supabase, create the 9 topics in the Condense portal, deploy the 5 apps, then set `NEXT_PUBLIC_MOCK=0` on Vercel and **redeploy without build cache** (the flag is baked into the client bundle). The full checklist is in `user.md`.
 
 ## Guardrails
 
@@ -76,3 +76,7 @@ Summarised from ARCHITECTURE.md §6: 30-minute shared-cluster retention (Supabas
 5. `scripts/verify-live.sh https://<your-app>.vercel.app` runs all of the above plus the snapshot-source header and an SSE sample.
 
 In live mode the dashboard shows a banner whenever it is displaying simulated fallback data or the stream is silent, and it recovers automatically (no hard refresh) once real data is available.
+
+### Live mode with no data yet (update)
+
+If `NEXT_PUBLIC_MOCK=0` but Supabase is empty/erroring, the dashboard now runs the **labelled in-browser simulator** (top-bar chip: *Simulated*, plus the yellow banner) instead of freezing on a static snapshot, and switches to real data automatically within ~8 s once Supabase serves it. `GET /api/health?probe=write` proves the Vercel key can write; `packtracesinkbridge` now seeds Supabase *before* creating the Kafka client and logs an `env check:` line at startup. See `user.md`.

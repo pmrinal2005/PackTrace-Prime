@@ -4,6 +4,7 @@ import * as http from 'http';
 import * as path from 'path';
 import { installSignalHandlers } from './shared/kafka';
 import { log } from './shared/util';
+import { logEnvReport } from './shared/preflight';
 
 // local dev: load .env from services/ or the repo root (Condense injects real env vars instead)
 for (const p of [path.resolve(process.cwd(), '.env'), path.resolve(process.cwd(), '../.env'), path.resolve(__dirname, '../../.env'), path.resolve(__dirname, '../.env')]) {
@@ -37,6 +38,7 @@ async function main() {
     .listen(port, '0.0.0.0', () => log(name, `health probe listening on 0.0.0.0:${port}/health`));
 
   log(name, `starting (node ${process.version})`);
+  logEnvReport(name);
   // each service keeps retrying internally; a failed start is retried with backoff instead of crash-looping
   let attempt = 0;
   for (;;) {

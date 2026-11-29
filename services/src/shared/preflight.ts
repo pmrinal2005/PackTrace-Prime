@@ -4,7 +4,7 @@ import { log } from './util';
 export type KeyRole = 'service_role' | 'anon' | 'sb_secret' | 'sb_publishable' | 'unknown' | 'missing';
 
 /** Role of the key in SUPABASE_SERVICE_ROLE_KEY (never logs the key itself). */
-export function keyRole(key: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY): KeyRole {
+export function keyRole(key: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY): KeyRole {
   if (!key) return 'missing';
   if (key.startsWith('sb_secret_')) return 'sb_secret';
   if (key.startsWith('sb_publishable_')) return 'sb_publishable';
@@ -64,4 +64,28 @@ export async function supabasePreflight(service: string): Promise<boolean> {
     log(service, `PREFLIGHT FAIL: ${(e as Error).message} → ${hint(role, (e as Error).message)}`);
     return false;
   }
+}
+
+/**
+ * First log line of every service: WHICH required env vars are present (values are never printed).
+ * A missing KAFKA_* var used to throw inside createKafka() BEFORE the Supabase seed ran, so the only symptom was an
+ * empty Supabase and a frozen dashboard; this makes that failure obvious in the first Condense log lines.
+ */
+export function logEnvReport(service: string): void {
+  const set = (k: string) => (process.env[k] ? 'set' : 'MISSING');
+  const sbUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY;
+  const needsSupabase = service === 'sinkbridge' || service === 'producer';
+  const parts = [
+    `KAFKA_BROKERS=${set('KAFKA_BROKERS')}`,
+    `KAFKA_USERNAME=${process.env.KAFKA_USERNAME ? 'set' : 'default(swapstate)'}`,
+    `KAFKA_PASSWORD=${set('KAFKA_PASSWORD')}`,
+    `KAFKA_SECURITY_PROTOCOL=${process.env.KAFKA_SECURITY_PROTOCOL ?? 'default(SASL_PLAINTEXT)'}`,
+    `KAFKA_SASL_MECHANISM=${process.env.KAFKA_SASL_MECHANISM ?? 'default(SCRAM-SHA-512)'}`,
+    `SUPABASE_URL=${sbUrl ? 'set' : needsSupabase ? 'MISSING' : 'unset'}`,
+    `SUPABASE_SERVICE_ROLE_KEY=${sbKey ? `set(${keyRole(sbKey)})` : needsSupabase ? 'MISSING' : 'unset'}`,
+  ];
+  log(service, `env check: ${parts.join(' ')}`);
+  if (needsSupabase && (!sbUrl || !sbKey)) log(service, 'ENV FAIL: Supabase env vars are missing — this app cannot write to Supabase (dashboard stays empty/simulated).');
+  if (!process.env.KAFKA_BROKERS || !process.env.KAFKA_PASSWORD) log(service, 'ENV FAIL: KAFKA_BROKERS / KAFKA_PASSWORD missing — this app cannot reach Condense Kafka.');
 }

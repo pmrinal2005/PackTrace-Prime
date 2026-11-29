@@ -6,13 +6,21 @@ export const isMockMode = () => process.env.NEXT_PUBLIC_MOCK !== '0';
 let cached: SupabaseClient | null | undefined;
 
 /**
+ * Env resolution. Canonical names are SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY. Common alternates are accepted so a
+ * slightly different name in the Vercel dashboard ("secret key", NEXT_PUBLIC_SUPABASE_URL) cannot silently disable the pipeline.
+ * NEVER put the secret key under a NEXT_PUBLIC_* name — only the URL alias may be public.
+ */
+export const supabaseUrlEnv = () => process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || undefined;
+export const supabaseKeyEnv = () => process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY || undefined;
+
+/**
  * Server-only Supabase client (service-role key — NEVER import from client components).
  * Returns null when env vars are absent so builds / static analysis never fail.
  */
 export function getServerSupabase(): SupabaseClient | null {
   if (cached !== undefined) return cached;
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = supabaseUrlEnv();
+  const key = supabaseKeyEnv();
   cached = url && key ? createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (i, init) => fetch(i, { ...init, cache: 'no-store' }) } }) : null;
   return cached;
 }
@@ -34,7 +42,7 @@ function jwtPayload(key: string): Record<string, unknown> | null {
  * Which kind of Supabase key is in SUPABASE_SERVICE_ROLE_KEY? Only the ROLE is ever reported (never the key).
  * Legacy keys are JWTs (`role` claim); new-style keys are `sb_secret_…` (server) / `sb_publishable_…` (public).
  */
-export function keyRole(key: string | undefined = process.env.SUPABASE_SERVICE_ROLE_KEY): KeyRole {
+export function keyRole(key: string | undefined = supabaseKeyEnv()): KeyRole {
   if (!key) return 'missing';
   if (key.startsWith('sb_secret_')) return 'sb_secret';
   if (key.startsWith('sb_publishable_')) return 'sb_publishable';
@@ -45,7 +53,7 @@ export function keyRole(key: string | undefined = process.env.SUPABASE_SERVICE_R
 export const isPrivilegedKey = (r: KeyRole) => r === 'service_role' || r === 'sb_secret';
 
 /** Sanity-check SUPABASE_URL and (for JWT keys) that the key was minted for the same project. */
-export function urlCheck(url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY) {
+export function urlCheck(url = supabaseUrlEnv(), key = supabaseKeyEnv()) {
   const problems: string[] = [];
   let host = '';
   try { host = new URL(url ?? '').host; } catch { problems.push('SUPABASE_URL is not a valid URL'); }

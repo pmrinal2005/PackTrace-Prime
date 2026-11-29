@@ -1,167 +1,165 @@
-# user.md — what YOU must do manually to bring PackTrace Prime live
+# user.md — manual steps to take PackTrace Prime from "simulated" to truly live
 
-> Code changes are already in this project. The config steps below can't be done from code. They need your Supabase, Vercel and Condense logins.
-> Do them **in order** and stop at the first failing check.
-
----
-
-## 0. What I verified, and one correction to the "anon key" theory
-
-I opened the deployed site's APIs. I can't see your Supabase or Condense dashboards, so everything below comes from the public endpoints and the code.
-
-| Check | Result |
-|---|---|
-| `GET /api/health` | `mode: live`, `supabase.status: "error"`, `permission denied for table pipeline_stats`, `active_batteries: 0` |
-| `GET /api/snapshot` | `x-packtrace-source: fallback-sim`, `cache-control: no-store`, `x-vercel-cache: MISS` |
-| Cause | **Not caching, not mock mode, not a timestamp bug.** Supabase rejects every table access, so Vercel serves the simulator snapshot and the SSE stream never gets a frame. `Stale 141s` is honest: no events arrived. |
-
-**The correction:** `permission denied for table …` (Postgres error `42501`) means the role has **no GRANT** on the table. It is *not* what RLS does. With RLS on and no policies, the anon key gets an *empty* result instead. Since 30 Oct 2026, Supabase no longer auto-grants new `public` tables to `anon`, `authenticated` or `service_role`. Your migration `001` creates tables but grants nothing. So there are **two possible causes with identical symptoms**:
-
-- **Cause A:** the anon/publishable key was pasted into `SUPABASE_SERVICE_ROLE_KEY`.
-- **Cause B:** the key is correct, but `service_role` has no GRANTs on the 13 tables.
-
-Cause B alone breaks everything, and fixing the key alone would not fix it. The project now handles both:
-
-- **Migration `002_service_role_grants.sql`** fixes B.
-- **`/api/health` now reports `key.role`** and a `diagnosis.code`. This tells you which cause you have, and you don't have to guess.
+> Everything that can be fixed in code is already in this repo. The steps below need your own logins (GitHub, Vercel, Condense, Supabase). Do them in order and stop at the first failing check.
 
 ---
 
-## 1. Get the new code onto GitHub / Vercel
+## 0. What I found (from the repo + your live site)
 
-The project files are the repo plus these changes. **`package.json` is unchanged**, and no new dependencies were added.
+I cloned the repo and probed the deployed site: `/api/health`, `/api/snapshot` and `/api/stream`.
 
-New or changed files:
+| Probe | Result | Meaning |
+|---|---|---|
+| `/api/health` | `mode: live`, `supabase: connected`, `key.role: sb_secret`, `privileged: true`, `url problems: []` | Vercel env vars are correct and the key works. Grants (migration 002) are fine, because reads succeed. |
+| `/api/health` | `pipeline: empty`, `active_batteries: 0`, `latest_event_id: null` | Nothing has **ever** been written to Supabase. Not even the 14-day baseline that `packtracesinkbridge` seeds on boot. |
+| `/api/snapshot` | `x-packtrace-source: fallback-sim`, `x-packtrace-reason: EMPTY_DB`, `cache-control: no-store`, `x-vercel-cache: MISS` | Not a caching problem. Vercel is serving **one static simulator frame** because the DB is empty. |
+| `/api/stream` | opens (`: connected`) and then sends no frames | The SSE bridge works. `live_event_log` is empty. |
 
-```
-supabase/migrations/002_service_role_grants.sql   NEW  (fixes cause B)
-supabase/migrations/001_packtrace_schema.sql      note appended at the bottom only
-src/lib/supabase-server.ts                        key-role detection, URL check, error diagnosis
-src/app/api/health/route.ts                       key.role, diagnosis, pipeline: flowing | stalled | empty | unreachable
-src/app/api/snapshot/route.ts                     errors no longer masked as "empty DB"; X-PackTrace-Reason header
-src/app/api/stream/route.ts                       logs read errors, sends `source-error` SSE event
-src/lib/store.ts, src/lib/stream.ts               data-source tracking; self-recovery without a hard refresh
-src/components/shell/LiveStatusBanner.tsx         NEW  visible banner (live mode only)
-src/App.tsx                                       mounts the banner
-services/src/shared/preflight.ts                  NEW  sinkbridge startup self-test
-services/src/sinkbridge/index.ts                  calls the preflight
-scripts/verify-live.sh                            NEW  one-shot verification
-.env.example, README.md                           docs
-```
+### Root causes (in order of impact)
+
+1. **Pipeline side — `packtracesinkbridge` never wrote anything.** It is the only component that writes to Supabase. The old startup order was `createKafka()` first, then the Supabase preflight and seed. If any `KAFKA_*` variable on that app was missing or misnamed, `createKafka()` threw. The retry loop restarted from the top and the seed was never reached. The only symptom was an empty Supabase. This is now fixed: it seeds first, verifies the write, and prints an `env check:` line. See section 3.
+2. **Frontend side — the fallback froze the UI.** In live mode (`NEXT_PUBLIC_MOCK=0`) the in-browser simulator is not started. When Supabase is empty, the page hydrated that one static frame and nothing ever moved. That is why you saw `Stale 141s`, frozen Pipeline Pulse counters, and no map, timeline or alert movement. This is now fixed: in fallback the labelled simulator runs in the browser, and it hands over to real data automatically.
+3. **Not the cause (ruled out):**
+   - Next.js or Vercel caching: all routes are `force-dynamic` and `no-store`.
+   - Timestamp or timezone dropping events: the client stamps arrival with `Date.now()` and never filters by Kafka event time.
+   - Missing Supabase grants or RLS: reads work with your key.
+   - Wrong key type: it is `sb_secret`, so it is correct.
+
+I can't see your Condense logs or consumer lag, so I can't say which specific condition hit your `packtracesinkbridge` app. Section 3 tells you in about 30 seconds.
+
+---
+
+## 1. Push the code (Vercel redeploys automatically)
 
 ```bash
-git add -A && git commit -m "fix: live pipeline diagnostics, service_role grants, visible fallback banner" && git push
+git add -A
+git commit -m "fix: live fallback simulator + sinkbridge seeds before Kafka + health write probe"
+git push
 ```
 
-Vercel auto-deploys from the push. `vercel.json` is valid and unchanged. It uses `npm install`, which matters because the repo's `package-lock.json` is slightly out of sync with `package.json`. `npm ci` would fail, but `npm install` works. Don't switch it to `npm ci`.
+- `package.json` gained no new runtime dependencies compared with the repo.
+- `vercel.json` is valid and unchanged. It uses `npm install`, so don't switch it to `npm ci`.
+- `services/` is excluded from the Vercel build via `tsconfig.json`. It is only built by Condense.
 
 ---
 
-## 2. Supabase — run the grants migration (this is the key step)
+## 2. Vercel environment variables
 
-1. Supabase Dashboard → **SQL Editor → New query**.
-2. Paste the whole of `supabase/migrations/002_service_role_grants.sql` → **Run**. It is safe to run again.
-3. Verify (expect 13 rows, all `true`):
-
-```sql
-select c.relname, has_table_privilege('service_role', c.oid, 'select,insert,update,delete') as service_role_ok
-from pg_class c join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = 'public' and c.relname in ('battery_passports','vehicle_positions','custody_segments',
-  'thermal_history','soh_history','harsh_events','thermal_alerts','verdict_notes','swap_events',
-  'pipeline_stats','operator_state','live_event_log','demo_commands')
-order by 1;
-```
-
-If this returns **0 rows**, migration `001` was never applied. Run `001_packtrace_schema.sql` first, then `002`.
-
-RLS stays **on** with no policies. Don't disable it and don't add permissive policies.
-
----
-
-## 3. Make sure the key is really the service key (rules out cause A)
-
-Supabase → **Settings → API** (or **API Keys**). Copy the **`service_role`** secret. It is either a long `eyJ…` JWT or an `sb_secret_…` key. It is **not** `anon` or `sb_publishable_…`.
-
-You can tell without pasting anything anywhere: after step 4, open `https://packtraceprimebymrinal.vercel.app/api/health` and read `key.role`.
-
-- `service_role` or `sb_secret` → correct.
-- `anon` or `sb_publishable` → wrong key. Replace it.
-- `key.problems` non-empty → `SUPABASE_URL` and the key belong to different projects, or the URL has a path.
-
----
-
-## 4. Vercel environment variables — you need exactly these 3
-
-**Project → Settings → Environment Variables** (tick Production, and Preview if you use it):
+You only need these three, and you already have them. **No more are required.**
 
 | Name | Value |
 |---|---|
-| `NEXT_PUBLIC_MOCK` | `0` (exactly the string `0`) |
-| `SUPABASE_URL` | `https://<project-ref>.supabase.co`, the bare Project URL (no `/rest/v1`, not a `postgresql://` string) |
-| `SUPABASE_SERVICE_ROLE_KEY` | the `service_role` / `sb_secret_…` key from step 3 |
+| `NEXT_PUBLIC_MOCK` | `0` (the exact string `0`; it is baked into the build) |
+| `SUPABASE_URL` | `https://dlnrmdlurbezscvqjzud.supabase.co` (bare project URL) |
+| `SUPABASE_SERVICE_ROLE_KEY` | your `sb_secret_…` key |
 
-**You do NOT need** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, or any Kafka variables on Vercel. Nothing reads them. The browser never talks to Supabase directly.
-
-Then **Deployments → ⋯ → Redeploy**, and **untick "Use existing Build Cache"**. `NEXT_PUBLIC_MOCK` is baked into the client bundle at build time, so a redeploy is mandatory after changing it. The push in step 1 already triggers a deploy. Just make sure it happens *after* the variables are saved.
+- You do **not** need `NEXT_PUBLIC_SUPABASE_URL` or `NEXT_PUBLIC_SUPABASE_ANON_KEY`. The browser never talks to Supabase.
+- You do **not** need `DATABASE_URL` or any `KAFKA_*` variable on Vercel.
+- The server also accepts `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_KEY` as alternate names for the key, in case you named it differently.
+- Optional: `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` (agent answers), `DEMO_ADMIN_TOKEN` (leave empty during judging).
+- Check: open `/api/health`. `env` shows which variables the deployment sees, and `key.role` should be `sb_secret`.
+- If you change any variable, redeploy with **"Use existing Build Cache" unticked**.
 
 ---
 
-## 5. Condense — the 5 apps
+## 3. Condense — the step that actually unblocks live data
 
-You said the Kafka variables and the 5 apps are already set up. Only the Supabase half needs checking, and it must be set on **every** app. Without it, `packtracesinkbridge` silently drops everything, and `producer` and `custody` skip state restore.
+Your 5 apps already exist. They must be **rebuilt from this commit**, because `packtracesinkbridge` was changed. Rebuild and redeploy the image (same Dockerfile, `SERVICE_NAME` per app). Do this for the other 4 apps too, so they print the new `env check:` line.
 
-For each of `packtraceproducer`, `packtracekinematics`, `packtracecustody`, `packtraceattribution`, `packtracesinkbridge`:
+### 3a. Env vars each app needs
 
-| Name | Value |
+| App | `SERVICE_NAME` | Needs |
+|---|---|---|
+| `packtracesinkbridge` | `sinkbridge` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, all `KAFKA_*` |
+| `packtraceproducer` | `producer` | same as above (it polls `demo_commands` in Supabase) |
+| `packtracekinematics` / `packtracecustody` / `packtraceattribution` | `kinematics` / `custody` / `attribution` | all `KAFKA_*`. Supabase vars are recommended (state restore) |
+
+`KAFKA_*` means `KAFKA_BROKERS`, `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`.
+
+### 3b. Read the first log lines of `packtracesinkbridge`
+
+You should see these, in this order:
+
+```
+[sinkbridge] env check: KAFKA_BROKERS=set KAFKA_PASSWORD=set … SUPABASE_URL=set SUPABASE_SERVICE_ROLE_KEY=set(sb_secret)
+[sinkbridge] preflight OK: Supabase reachable, readable and writable
+[sinkbridge] [seeder] empty database — seeding 14-day baseline…
+[sinkbridge] [seeder] seeded: N passports, N segments, …
+[sinkbridge] consuming swapstate_battery_health_passport, … as swapstate_cg_sinkbridge
+[sinkbridge] ready
+```
+
+| What you see | What it means / fix |
 |---|---|
-| `SUPABASE_URL` | same as Vercel |
-| `SUPABASE_SERVICE_ROLE_KEY` | same service key as Vercel |
+| `ENV FAIL: Supabase env vars are missing` | Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to that Condense app, then restart. |
+| `ENV FAIL: KAFKA_BROKERS / KAFKA_PASSWORD missing` | Fix the Kafka variables. Seeding still happens, but no live events flow. |
+| `PREFLIGHT FAIL (…) → <fix>` | The line itself names the fix. |
+| `consumer setup failed: …` or `restarting consumer` | Kafka credentials, ACL (topics and groups must start with `swapstate_`), or the topics don't exist. |
+| `ready`, but the dashboard stays simulated | See 3c. |
 
-Then **restart the apps**: `packtracesinkbridge` first, then `packtraceproducer`, then the rest.
+Within about 10–30 seconds of the **seed line**, the dashboard banner disappears and `/api/health` shows `active_batteries > 0`.
 
-**Optional:** rebuild and redeploy the image so the new startup preflight is included. The first log lines of `packtracesinkbridge` will then read either `preflight OK: Supabase reachable, readable and writable` or `PREFLIGHT FAIL (…): … → <exact fix>`. The dashboard fix does **not** depend on this.
+### 3c. Live events (not just the seed)
 
-While you're there, confirm in the Condense UI that all 5 apps are green, and that consumer lag on `swapstate_cg_sinkbridge` trends toward 0. The topics keep only 30 minutes of data. If lag stays high after a restart, reset that group's offset to latest.
+For the "Live" badge to keep ticking, the whole chain must run: `producer → kinematics → custody → attribution → sinkbridge`.
+
+- All 5 apps should be green in Condense.
+- Restart order: `sinkbridge`, `producer`, `kinematics`, `custody`, `attribution`.
+- Consumer lag on `swapstate_cg_sinkbridge` should trend to 0. Topics keep only 30 minutes.
+- If lag is huge after a long pause, reset that group's offset to **latest**.
+- Confirm `swapstate_raw_*` topics are receiving messages from the producer (Condense topic view). If they aren't, the producer is paused or erroring. Check its log.
 
 ---
 
-## 6. Verify
+## 4. Verify (checklist)
 
 ```bash
 ./scripts/verify-live.sh https://packtraceprimebymrinal.vercel.app
 ```
 
-Expected: `mode=live`, `supabase connected`, `key role = service_role`, `pipeline flowing`, `snapshot served from Supabase`, and SSE data frames arriving. Or check by hand:
+Or by hand in the browser:
 
-1. `/api/health` → `"status":"healthy"`, `"pipeline":"flowing"`, no `diagnosis`.
-2. In DevTools → Network, `/api/snapshot` has `x-packtrace-source: supabase`.
-3. In the dashboard, hard-refresh: the top bar shows **Live 0s–2s**, the `Fresh` badges reset every few seconds, and Pipeline Pulse ticks. Vehicles move on the map, the timeline progresses, and alerts and notes pop in.
-4. The yellow banner does not appear. If it does, it names the problem and the fix.
-
-You do **not** need to hard-refresh for recovery. If you fix Supabase while the page is open, the page re-polls every 10 s and switches to live data on its own.
-
-### If it is still not live, read `/api/health` → `diagnosis.code`
-
-| Code | Meaning | Fix |
-|---|---|---|
-| `WRONG_KEY_ANON` | anon/publishable key in the service slot | step 3, then redeploy Vercel and restart Condense |
-| `MISSING_GRANTS` | service key is fine, tables have no GRANTs | step 2 |
-| `SCHEMA_MISSING` | tables don't exist | run `001`, then `002` |
-| `INVALID_KEY` | typo, truncated paste, or key from another project | re-copy the key |
-| `NETWORK` | wrong URL, or the project is paused | check `SUPABASE_URL`, and un-pause the project |
-| `pipeline: "empty"` | Supabase is OK but nothing was written | the sinkbridge isn't running or lacks Supabase env (step 5) |
-| `pipeline: "stalled"` | data was written, then stopped | Condense side: producer stopped, sinkbridge crashed, or consumer lag. Check app logs |
+1. `/api/health?probe=write`:
+   - `write_probe.ok: true` proves the Vercel key can write. If `pipeline` is still `empty`, the cause is 100 % in Condense (section 3).
+   - After section 3: `status: "healthy"`, `pipeline: "flowing"`, `latest_event_age_ms` under 30000, and no `diagnosis`.
+2. DevTools → Network → `/api/snapshot` → header `x-packtrace-source: supabase`.
+3. Dashboard (no hard refresh needed):
+   - The top-bar chip reads **Live 0–2s** (not "Simulated" or "Stale").
+   - The yellow banner is gone.
+   - "Pipeline Pulse" numbers change every second.
+   - Vehicles move on the Live Geofence Map, and the Custody Timeline's open segments grow.
+   - New alerts and attribution notes appear. Use the Demo Director (press `D`) → "Aggressive driver" to force one end to end.
+4. `/api/stream?topics=passport` (curl `-N`) prints `data:` frames every second.
 
 ---
 
-## 7. Behaviour changes to know about
+## 5. What the dashboard does now, in each state
 
-- In live mode, if Supabase is unreachable the page **still shows simulated fallback data**, as it did before. But it is now labelled with a banner, the failure is logged in Vercel function logs (`[snapshot]`, `[stream]`), and the page auto-recovers.
-- To go back to the animated in-browser simulator at any time, **unset `NEXT_PUBLIC_MOCK` (or set it to anything but `0`) and redeploy**.
+| Situation | UI | Top-bar chip | Banner |
+|---|---|---|---|
+| Supabase has data and events flow | Real data, SSE live | **Live** | none |
+| Supabase empty or erroring (your current state) | **Labelled simulator keeps everything moving.** It swaps to real data within about 8 s of Supabase having data. | **Simulated** (blue) | yes, with the exact diagnosis |
+| Real data, but the pipeline goes silent | Real data stays visible; counters stay honest | **Stale Ns** | "pipeline silent" |
+| Silent for 45 s | The stream is reopened automatically from the current head of the log | — | — |
+
+To go back to the pure in-browser simulator, set `NEXT_PUBLIC_MOCK` to anything but `0` and redeploy.
 
 ---
 
-## 8. What I could not verify
+## 6. Troubleshooting map (`/api/health` → `diagnosis.code`)
 
-- I have no access to your Supabase or Condense dashboards. I did not check the contents of your tables, the Condense app logs, or consumer lag. Steps 2, 3 and 5 are how you confirm those.
-- The 30-minute topic retention and the 1 Hz producer mean that once the sink can write, data should appear within about 10–30 s.
+| Code / state | Fix |
+|---|---|
+| `WRONG_KEY_ANON` | You pasted the anon / publishable key. Use the `service_role` / `sb_secret_…` key. |
+| `MISSING_GRANTS` | Run `supabase/migrations/002_service_role_grants.sql`. |
+| `SCHEMA_MISSING` | Run `001_packtrace_schema.sql`, then `002`. |
+| `INVALID_KEY` / `NETWORK` | Re-copy the key. Check `SUPABASE_URL`. Un-pause the Supabase project. |
+| `pipeline: empty` | `packtracesinkbridge` isn't running or lacks env. Section 3. |
+| `pipeline: stalled` | Data was written, then stopped. The producer or sinkbridge crashed, or lag is high. Section 3c. |
+
+---
+
+## 7. What I could not verify
+
+- I have no access to your Supabase tables or Condense logs and consumer lag, so the exact failure inside `packtracesinkbridge` is inferred. The evidence is an empty DB, a working key and a seed that never ran.
+- I could not open a real browser session, so the browser behaviour was verified via the production build, type-check and the API probes above.

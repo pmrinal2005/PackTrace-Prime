@@ -15,14 +15,18 @@ const THERMAL_MS = Number(process.env.THERMAL_SAMPLE_MS ?? 5000);
 const SOH_MS = 5 * 60_000;
 
 export async function startSinkbridge() {
-  const kafka = createKafka('packtrace-sinkbridge');
+  // ORDER MATTERS: Supabase preflight + baseline seed run BEFORE any Kafka client is created. Previously `createKafka()` came first
+  // and threw on a missing/misnamed KAFKA_* var, so the process never reached the seed → Supabase stayed empty and the dashboard
+  // fell back to the (frozen) simulator with no clue why. Now the dashboard gets real baseline data even while Kafka is still being wired.
   if (getSupabase()) {
     await supabasePreflight(SVC); // loud, actionable log lines if the key is wrong or GRANTs are missing (never throws)
-    // idempotent: seeds the 14-day baseline only when battery_passports is empty (retry while schema is being applied)
-    for (let i = 0; i < 5; i++) {
-      try { await seedIfEmpty(); break; } catch (e) { log(SVC, `seed attempt ${i + 1} failed: ${(e as Error).message}`); await sleep(3000); }
+    // idempotent: seeds the 14-day baseline only when battery_passports is empty; throws (→ retry) if it cannot read/verify the write
+    for (let i = 0; i < 6; i++) {
+      try { await seedIfEmpty(); break; } catch (e) { log(SVC, `seed attempt ${i + 1}/6 failed: ${(e as Error).message}`); await sleep(3000 * (i + 1)); }
     }
   } else log(SVC, 'WARNING: Supabase is not configured — consumed events will be dropped');
+
+  const kafka = createKafka('packtrace-sinkbridge'); // throws with a clear message if KAFKA_BROKERS / KAFKA_PASSWORD are missing (index.ts retries with backoff)
 
   // custody-segment cache (merge partial updates from custody + attribution)
   const segCache = new Map<string, CustodySegment>();

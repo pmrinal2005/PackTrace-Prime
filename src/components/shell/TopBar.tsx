@@ -126,13 +126,15 @@ export function BellPopover() {
 function ConnectionChip() {
   const conn = useStore((s) => s.connection);
   const last = useStore((s) => s.lastEventAt);
+  const source = useStore((s) => s.dataSource);
   const now = useNow(1000);
   const stale = conn === 'live' && now - last > 10_000;
-  const state = conn === 'reconnecting' ? 'Reconnecting' : stale ? 'Stale' : 'Live';
-  const color = state === 'Live' ? '#4ADE80' : state === 'Stale' ? '#FACC15' : '#FB923C';
+  const simulated = source === 'fallback-sim' || source === 'fallback-error'; // live mode, but Supabase has no usable data yet
+  const state = conn === 'reconnecting' ? 'Reconnecting' : stale ? 'Stale' : simulated ? 'Simulated' : 'Live';
+  const color = state === 'Live' ? '#4ADE80' : state === 'Simulated' ? '#60A5FA' : state === 'Stale' ? '#FACC15' : '#FB923C';
   return (
     <span role="status" className="card inline-flex items-center gap-2 !rounded-full px-3 py-2 text-[11.5px] font-medium">
-      {state === 'Live' ? <span className="h-2 w-2 rounded-full" style={{ background: color, color, animation: 'pulse-ring 1.6s ease-out infinite' }} /> : <WifiOff size={13} style={{ color }} />}
+      {state === 'Live' || state === 'Simulated' ? <span className="h-2 w-2 rounded-full" style={{ background: color, color, animation: 'pulse-ring 1.6s ease-out infinite' }} /> : <WifiOff size={13} style={{ color }} />}
       {state}
       <span className="num text-muted">{Math.max(0, Math.round((now - last) / 1000))}s</span>
     </span>

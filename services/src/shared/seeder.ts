@@ -252,7 +252,7 @@ export async function seedIfEmpty(): Promise<boolean> {
   const sb = getSupabase();
   if (!sb) return false;
   const { count, error } = await sb.from('battery_passports').select('battery_id', { count: 'exact', head: true });
-  if (error) { console.log(`[${SVC}] cannot read battery_passports (${error.message}) — did you run 001_packtrace_schema.sql?`); return false; }
+  if (error) throw new Error(`cannot read battery_passports (${error.message}) — did you run 001_packtrace_schema.sql + 002_service_role_grants.sql?`);
   if ((count ?? 0) > 0) { console.log(`[${SVC}] baseline already present (${count} passports) — skipping seed`); return false; }
   console.log(`[${SVC}] empty database — seeding 14-day baseline…`);
   const b = buildBaseline();
@@ -267,6 +267,9 @@ export async function seedIfEmpty(): Promise<boolean> {
   await upsertRows(SVC, 'verdict_notes', b.notes.map((n) => ({ note_id: n.note_id, battery_id: n.battery_id, status: n.status, ts: n.ts, payload: n })), 'note_id', true);
   await upsertRows(SVC, 'swap_events', b.swaps.map((s) => ({ swap_key: swapKey(s), swap_ts: s.swap_ts, late_by_ms: s.late_by_ms, payload: s })), 'swap_key', true);
   await upsertRows(SVC, 'pipeline_stats', [{ id: 'latest', payload: b.pipeline, updated_at: nowIso }], 'id');
+  // upsertRows swallows per-chunk errors (logged), so VERIFY the write landed instead of assuming it did
+  const after = await sb.from('battery_passports').select('battery_id', { count: 'exact', head: true });
+  if (after.error || (after.count ?? 0) === 0) throw new Error(`seed wrote nothing (${after.error?.message ?? 'count=0'}) — see the 'supabase upsert … failed' lines above for the cause`);
   console.log(`[${SVC}] seeded: ${b.passports.length} passports, ${b.segments.length} segments, ${b.thermal.length} thermal pts, ${b.harsh.length} harsh events`);
   return true;
 }

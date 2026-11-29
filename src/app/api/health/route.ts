@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { CONDENSE_TOPOLOGY, diagnose, getServerSupabase, isMockMode, isPrivilegedKey, keyRole, urlCheck } from '@/lib/supabase-server';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ const FLOWING_MS = 30_000;
  * Supabase / pipeline health is reported in the body so a wrong key, missing GRANTs or a stalled
  * Condense sink are visible in one request instead of presenting as a silently frozen dashboard.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const mock = isMockMode();
   const sb = getServerSupabase();
   const role = keyRole();
@@ -28,6 +29,13 @@ export async function GET() {
     latest_event_age_ms: null,
     active_batteries: null,
     latest_event_id: null,
+    // which env vars THIS Vercel deployment sees (booleans only, never values). Kafka vars are intentionally NOT needed on Vercel.
+    env: {
+      NEXT_PUBLIC_MOCK: process.env.NEXT_PUBLIC_MOCK ?? null,
+      SUPABASE_URL: !!process.env.SUPABASE_URL,
+      SUPABASE_SERVICE_ROLE_KEY: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
+      using_alias: !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY,
+    },
     topology: CONDENSE_TOPOLOGY,
     ts: new Date().toISOString(),
   };
@@ -71,6 +79,15 @@ export async function GET() {
     if (!err && body.pipeline === 'empty' && !body.diagnosis)
       body.diagnosis = { code: 'UNKNOWN', hint: 'Supabase is readable but empty — packtracesinkbridge has not seeded/written yet (check its logs and that it has SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY).' };
     body.status = body.pipeline === 'flowing' && !body.diagnosis ? 'healthy' : 'degraded';
+
+    // opt-in: GET /api/health?probe=write → proves THIS key can WRITE (throw-away operator_state row). If it passes while
+    // pipeline=empty, the Vercel↔Supabase side is fine and the problem is 100 % inside Condense (packtracesinkbridge).
+    if (req.nextUrl.searchParams.get('probe') === 'write' && !err) {
+      const id = '__health_probe__';
+      const w = await withTimeout(sb.from('operator_state').upsert({ entity_id: id, pinned: false, flagged: false }, { onConflict: 'entity_id' }));
+      if (!w.error) await withTimeout(sb.from('operator_state').delete().eq('entity_id', id));
+      body.write_probe = w.error ? { ok: false, error: w.error.message, ...diagnose(w.error as { message?: string; code?: string }, role) } : { ok: true, note: 'This Vercel key can write to Supabase. If pipeline is empty/stalled, check the Condense apps (packtracesinkbridge first).' };
+    }
   } catch (e) {
     body.supabase = { configured: true, status: 'error', error: (e as Error).message };
     body.diagnosis = diagnose({ message: (e as Error).message }, role);
