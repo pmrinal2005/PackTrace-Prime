@@ -23,9 +23,16 @@ function ensureSim() {
 let queue: StreamEvent[] = [];
 const push = (e: StreamEvent) => queue.push(e);
 
+/** live-mode hook so Demo Director's "Drop connection" works against the real EventSource too */
+let liveDrop: ((ms: number) => void) | null = null;
+
 export const streamControl = {
   disconnect(ms = 12000) {
     useStore.getState().setConnection('reconnecting');
+    if (liveDrop) {
+      liveDrop(ms); // live mode: close the EventSource, auto-resume with Last-Event-ID after `ms`
+      return;
+    }
     sim?.setPaused(true);
     setTimeout(() => {
       sim?.setPaused(false);
@@ -53,11 +60,15 @@ export function startStream() {
     let attempt = 0;
     let lastId = '';
     let closed = false;
+    let dropped = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     const topics = 'passport,alert,note,swap,pos,pipeline,segment,harsh';
     const connect = () => {
+      if (closed) return;
       es = new EventSource(`/api/stream?topics=${topics}${lastId ? `&lastEventId=${lastId}` : ''}`);
       es.onopen = () => {
         attempt = 0;
+        dropped = false;
         useStore.getState().setConnection('live');
       };
       es.onmessage = (m) => {
@@ -68,18 +79,48 @@ export function startStream() {
           /* ignore malformed frame */
         }
       };
+      // server rotates the stream at ~52 s (Vercel 60 s limit): reopen seamlessly, no "Reconnecting" flash
+      es.addEventListener('rotate', (e) => {
+        const me = e as MessageEvent;
+        lastId = me.lastEventId || lastId;
+        es?.close();
+        setTimeout(connect, 50);
+      });
       es.onerror = () => {
         es?.close();
+        if (closed || dropped) return;
         useStore.getState().setConnection('reconnecting');
-        if (!closed) setTimeout(connect, Math.min(15000, 500 * 2 ** attempt++));
+        reconnectTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** attempt++));
       };
     };
-    fetch('/api/snapshot')
-      .then((r) => r.json() as Promise<Snapshot>)
-      .then((s) => useStore.getState().hydrate(s))
-      .finally(connect);
+    liveDrop = (ms) => {
+      dropped = true;
+      es?.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      setTimeout(() => {
+        if (!closed) connect();
+      }, ms);
+    };
+    const loadSnapshot = async () => {
+      for (let i = 0; !closed; i++) {
+        try {
+          const r = await fetch('/api/snapshot', { cache: 'no-store' });
+          if (!r.ok) throw new Error(`snapshot ${r.status}`);
+          const s = (await r.json()) as Snapshot;
+          useStore.getState().hydrate(s);
+          if (s.latestEventId) lastId = String(s.latestEventId);
+          return;
+        } catch {
+          useStore.getState().setConnection('reconnecting');
+          await new Promise((res) => setTimeout(res, Math.min(8000, 600 * 2 ** i)));
+        }
+      }
+    };
+    void loadSnapshot().finally(connect);
     stopAdapter = () => {
       closed = true;
+      liveDrop = null;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.close();
     };
   }

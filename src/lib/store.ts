@@ -49,6 +49,14 @@ const api = (ms = 450) =>
   new Promise<void>((res, rej) =>
     setTimeout(() => (useStore.getState().connection === 'live' ? res() : rej(new Error('offline'))), ms),
   );
+const LIVE = process.env.NEXT_PUBLIC_MOCK === '0';
+/** quick actions: persisted via POST /api/actions in live mode (optimistic UI + rollback on failure); unchanged mock latency otherwise */
+const act = (action: 'ackAlert' | 'ackBattery' | 'escalate' | 'togglePin' | 'flag', id: string, value?: boolean, ms = 450) =>
+  LIVE
+    ? fetch('/api/actions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, id, value }) }).then((r) => {
+        if (!r.ok) throw new Error(`actions ${r.status}`);
+      })
+    : api(ms);
 
 interface State {
   ready: boolean;
@@ -170,6 +178,9 @@ export const useStore = create<State>((set, get) => ({
       soh: s.soh,
       pipeline: s.pipeline,
       epsHistory: [s.pipeline.events_per_sec],
+      pinned: s.pinned ?? [],
+      flagged: s.flagged ?? [],
+      escalated: s.escalated ?? [],
       selectedBatteryId: top?.battery_id ?? null,
       fresh: Object.fromEntries(['passport', 'alert', 'note', 'swap', 'pos', 'pipeline', 'segment', 'harsh'].map((k) => [k, Date.now()])),
       lastEventAt: Date.now(),
@@ -230,6 +241,7 @@ export const useStore = create<State>((set, get) => ({
           break;
         }
         case 'alert': {
+          if (alerts.some((a) => a.alert_id === ev.data.alert_id)) break; // SSE replay safe
           if (alerts === s.alerts) alerts = [...alerts];
           alerts.unshift(ev.data);
           if (alerts.length > 80) alerts.length = 80;
@@ -247,6 +259,7 @@ export const useStore = create<State>((set, get) => ({
         }
         case 'note': {
           const n = ev.data;
+          if (notes.some((x) => x.note_id === n.note_id)) break; // SSE replay safe
           const prevNote = notes.find((x) => x.battery_id === n.battery_id);
           if (notes === s.notes) notes = [...notes];
           notes.unshift(n);
@@ -262,6 +275,7 @@ export const useStore = create<State>((set, get) => ({
           break;
         }
         case 'harsh': {
+          if (harsh.some((h) => h.id === ev.data.id)) break; // SSE replay safe
           if (harsh === s.harsh) harsh = [...harsh];
           harsh.push(ev.data);
           if (harsh.length > 1500) harsh = harsh.slice(-1200);
@@ -271,15 +285,22 @@ export const useStore = create<State>((set, get) => ({
           const g = ev.data;
           if (segments === s.segments) segments = [...segments];
           const i = segments.findIndex((x) => x.battery_id === g.battery_id && x.start === g.start);
-          if (i >= 0) segments[i] = { ...segments[i], ...g, end: segments[i].end, station_in: segments[i].station_in };
+          if (i >= 0) segments[i] = { ...segments[i], ...g, end: g.end ?? segments[i].end, station_in: g.station_in ?? segments[i].station_in };
+          else {
+            // live Kafka `segment` events may arrive before their `swap`: insert instead of dropping, keep chronological order
+            segments.push({ vehicle_id: '', driver_id: '', soh_delta: 0, avg_temp: 0, harsh_events: 0, verdict: 'NOMINAL', ...(g as Partial<CustodySegment>) } as CustodySegment);
+            segments.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+          }
           break;
         }
         case 'swap': {
           const w = ev.data;
+          if (swaps.some((x) => x.battery_inserted === w.battery_inserted && x.vehicle_id === w.vehicle_id && x.swap_ts === w.swap_ts)) break; // SSE replay safe
           segments = [...segments];
           const oi = segments.findIndex((x) => x.battery_id === w.battery_removed && !x.end);
           if (oi >= 0) segments[oi] = { ...segments[oi], end: w.swap_ts };
           const veh = vehicles[w.vehicle_id];
+          if (!segments.some((x) => x.battery_id === w.battery_inserted && x.start === w.swap_ts))
           segments.push({
             battery_id: w.battery_inserted,
             vehicle_id: w.vehicle_id,
@@ -357,7 +378,7 @@ export const useStore = create<State>((set, get) => ({
   ackAlert(id) {
     const before = get().alerts;
     set({ alerts: before.map((a) => (a.alert_id === id ? { ...a, acked: true } : a)) });
-    api().then(
+    act('ackAlert', id).then(
       () => get().toast({ severity: 'ok', title: 'Alert acknowledged' }),
       () => {
         set({ alerts: before });
@@ -370,7 +391,7 @@ export const useStore = create<State>((set, get) => ({
     const n = before.filter((a) => a.battery_id === id && !a.acked).length;
     if (!n) return;
     set({ alerts: before.map((a) => (a.battery_id === id ? { ...a, acked: true } : a)) });
-    api().then(
+    act('ackBattery', id).then(
       () => get().toast({ severity: 'ok', title: `${n} alert${n > 1 ? 's' : ''} acknowledged`, body: id }),
       () => {
         set({ alerts: before });
@@ -381,7 +402,7 @@ export const useStore = create<State>((set, get) => ({
   escalate(id) {
     const before = get().escalated;
     set({ escalated: [...before, id] });
-    api().then(
+    act('escalate', id).then(
       () => get().toast({ severity: 'warn', title: 'Escalated to Station Safety', body: id }),
       () => {
         set({ escalated: before });
@@ -393,7 +414,7 @@ export const useStore = create<State>((set, get) => ({
     const before = get().pinned;
     const on = !before.includes(id);
     set({ pinned: on ? [...before, id] : before.filter((x) => x !== id) });
-    api(250).then(
+    act('togglePin', id, on, 250).then(
       () => get().toast({ severity: 'ok', title: on ? 'Battery pinned' : 'Battery unpinned', body: id }),
       () => {
         set({ pinned: before });
@@ -405,7 +426,7 @@ export const useStore = create<State>((set, get) => ({
     const before = get().flagged;
     if (before.includes(id)) return;
     set({ flagged: [...before, id] });
-    api().then(
+    act('flag', id, true).then(
       () => get().toast({ severity: 'ok', title: 'Inspection flagged', body: `${id} queued for the next station visit` }),
       () => {
         set({ flagged: before });

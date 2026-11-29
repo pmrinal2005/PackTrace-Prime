@@ -86,7 +86,16 @@ export function AttributionAgent() {
     else if (/swap/.test(t)) {
       const sw = useStore.getState().swaps.at(-1);
       say('Last swap', sw ? `${sw.battery_inserted} moved ${sw.old_vehicle ?? 'dock'} → ${sw.vehicle_id} at ${sw.station_id}. Counters carried: ${sw.carried_counters?.cycles} cycles, ${sw.carried_counters?.thermal_minutes} °C·min.${sw.reordered ? ' Event arrived out of order and was re-slotted.' : ''}` : 'No swaps seen yet.');
-    } else explain();
+    } else {
+      explain(); // instant deterministic answer first
+      if (process.env.NEXT_PUBLIC_MOCK === '0' && b && wv) {
+        // live mode: optionally upgrade with an LLM answer grounded in the same evidence (server returns {fallback:true} if no key)
+        fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: text, batteryId: b.battery_id, verdictContext: { status: wv.status, confidence: wv.confidence, correlation: wv.score, evidence: wv.evidence } }) })
+          .then((r) => r.json() as Promise<{ fallback?: boolean; answer?: string }>)
+          .then((j) => { if (!j.fallback && j.answer) say('Attribution Agent', j.answer); })
+          .catch(() => {});
+      }
+    }
   };
 
   // auto-post new notes arrived AFTER initial hydration

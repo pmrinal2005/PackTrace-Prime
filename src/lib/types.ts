@@ -158,6 +158,11 @@ export interface Snapshot {
   notes: VerdictNote[];
   swaps: SwapEvent[];
   pipeline: PipelineStats;
+  /** live mode only: operator state persisted in Supabase + SSE cursor */
+  pinned?: string[];
+  flagged?: string[];
+  escalated?: string[];
+  latestEventId?: number;
 }
 
 export type Lens = 'all' | 'risk' | 'disputed' | 'transit' | 'docked';

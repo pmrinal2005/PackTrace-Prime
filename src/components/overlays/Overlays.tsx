@@ -212,32 +212,50 @@ const SCENARIOS = [
   { id: 'contagion', label: 'Contagion', sub: 'Radar arcs at ST-01', icon: Zap },
 ] as const;
 
+const LIVE = process.env.NEXT_PUBLIC_MOCK === '0';
+
 export function DemoDirector() {
   const open = useStore((s) => s.director);
   const sel = useStore((s) => s.selectedBatteryId);
   const close = () => useStore.setState({ director: false });
-  const run = (id: string) => {
-    if (!sim || !sel) return;
-    sim.scenario(id, sel);
-    useStore.getState().toast({ severity: 'info', title: `Scenario · ${SCENARIOS.find((s) => s.id === id)?.label}`, body: `Applied to ${sel}` });
-    if (id === 'contagion') setTimeout(() => document.getElementById('radar')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+  const run = async (id: string) => {
+    if (!sel && id !== 'choreography') return;
+    const label = id === 'choreography' ? '90-second choreography' : SCENARIOS.find((s) => s.id === id)?.label;
+    if (sim) {
+      sim.scenario(id, sel!);
+      useStore.getState().toast({ severity: 'info', title: `Scenario · ${label}`, body: `Applied to ${sel}` });
+    } else if (LIVE) {
+      // live: queue the scenario; packtraceproducer injects the real anomaly into raw Kafka topics within ~1 s
+      try {
+        const r = await fetch('/api/demo/scenario', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ scenario: id, batteryId: sel }) });
+        if (!r.ok) throw new Error(String(r.status));
+        useStore.getState().toast({ severity: 'info', title: `Scenario · ${label}`, body: `Injected into Condense Kafka · target ${sel}` });
+      } catch {
+        useStore.getState().toast({ severity: 'warn', title: 'Scenario not injected', body: 'Live pipeline unreachable or command rejected.' });
+        return;
+      }
+    } else return;
+    if (id === 'contagion' || id === 'choreography') setTimeout(() => document.getElementById('radar')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), id === 'contagion' ? 400 : 85_000);
   };
   return (
     <AnimatePresence>
       {open && (
-        <motion.aside initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} className="fixed bottom-20 left-3 z-[95] w-[300px] max-w-[calc(100vw-24px)] rounded-3xl bg-[var(--bg)] p-4 shadow-2xl ring-1 ring-hair md:bottom-4 md:left-[110px]" aria-label="Demo director">
+        <motion.aside initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} className="fixed bottom-20 left-3 z-[95] max-h-[calc(100vh-110px)] w-[300px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-3xl bg-[var(--bg)] p-4 shadow-2xl ring-1 ring-hair md:bottom-4 md:left-[110px]" aria-label="Demo director">
           <div className="flex items-center justify-between">
             <p className="flex items-center gap-2 text-[13px] font-semibold"><Clapperboard size={15} /> Demo Director</p>
             <button onClick={close} aria-label="Close" className="grid h-7 w-7 place-items-center rounded-full tile"><X size={13} /></button>
           </div>
-          <p className="num mt-1 text-[11px] text-muted">{sim ? `Target ${sel ?? '…'}` : 'Mock simulator is off (NEXT_PUBLIC_MOCK=0)'}</p>
+          <p className="num mt-1 text-[11px] text-muted">{sim ? `Target ${sel ?? '…'}` : LIVE ? `Live Condense · Target ${sel ?? '…'}` : 'Simulator starting…'}</p>
           <div className="mt-3 grid gap-1.5">
             {SCENARIOS.map((s) => (
-              <button key={s.id} disabled={!sim || (s.id === 'contagion' && !useStore.getState().stretchRadar)} onClick={() => run(s.id)} className="tile flex items-center gap-3 px-3 py-2 text-left transition hover:-translate-y-px disabled:opacity-40">
+              <button key={s.id} disabled={(!sim && !LIVE) || (s.id === 'contagion' && !useStore.getState().stretchRadar)} onClick={() => void run(s.id)} className="tile flex items-center gap-3 px-3 py-2 text-left transition hover:-translate-y-px disabled:opacity-40">
                 <s.icon size={15} strokeWidth={1.6} />
                 <span className="leading-tight"><span className="block text-[12.5px] font-semibold">{s.label}</span><span className="block text-[10.5px] text-muted">{s.sub}</span></span>
               </button>
             ))}
+            {LIVE && !sim && (
+              <button onClick={() => void run('choreography')} className="tile flex items-center gap-3 px-3 py-2 text-left transition hover:-translate-y-px"><Clapperboard size={15} strokeWidth={1.6} /><span className="leading-tight"><span className="block text-[12.5px] font-semibold">Run 90s Choreography</span><span className="block text-[10.5px] text-muted">Swap → late swap → guilty → exonerated → contagion</span></span></button>
+            )}
             <button onClick={() => streamControl.disconnect(12000)} className="tile flex items-center gap-3 px-3 py-2 text-left"><Unplug size={15} strokeWidth={1.6} /><span className="leading-tight"><span className="block text-[12.5px] font-semibold">Drop connection (12s)</span><span className="block text-[10.5px] text-muted">Shows Reconnecting, then Stale</span></span></button>
           </div>
         </motion.aside>

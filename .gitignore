@@ -25,3 +25,7 @@ yarn-error.log*
 # local env files
 .env*.local
 .env
+
+# services (Condense workers) — own deps, never bundled by Vercel
+services/node_modules
+services/dist

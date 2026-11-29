@@ -53,10 +53,10 @@ export const SCOPES = [
 ];
 
 export const PIPELINE_NODES = [
-  { id: 'ingest', label: 'Ingest', topic: 'telemetry.raw' },
-  { id: 'validate', label: 'Validate', topic: 'telemetry.valid' },
-  { id: 'join1', label: 'Join #1', topic: 'battery × vehicle' },
-  { id: 'join2', label: 'Join #2', topic: 'state × kinematics' },
-  { id: 'cep', label: 'CEP', topic: 'attribution rules' },
-  { id: 'sinks', label: 'Sinks', topic: 'passport · alerts · notes' },
+  { id: 'ingest', label: 'Ingest', topic: 'swapstate_raw_*' },
+  { id: 'validate', label: 'Validate', topic: 'swapstate_driver_kinematics' },
+  { id: 'join1', label: 'Join #1', topic: 'swapstate_custody_state' },
+  { id: 'join2', label: 'Join #2', topic: 'custody × kinematics' },
+  { id: 'cep', label: 'CEP', topic: 'swapstate_thermal_risk_alerts' },
+  { id: 'sinks', label: 'Sinks', topic: 'swapstate_* → Supabase' },
 ];
