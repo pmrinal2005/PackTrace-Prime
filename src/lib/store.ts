@@ -74,7 +74,9 @@ interface State {
   selectedBatteryId: string | null;
   lens: Lens;
   theme: 'light' | 'dark';
-  sidebarPinned: boolean;
+  sidebarPinned: boolean | null;
+  sidebarHovered: boolean;
+  mobileNavOpen: boolean;
   pinned: string[];
   flagged: string[];
   escalated: string[];
@@ -129,8 +131,10 @@ export const useStore = create<State>((set, get) => ({
 
   selectedBatteryId: null,
   lens: 'all',
-  theme: (localStorage.getItem('pt-theme') as 'light' | 'dark') || 'light',
-  sidebarPinned: false,
+  theme: (typeof window !== 'undefined' && (localStorage.getItem('pt-theme') as 'light' | 'dark')) || 'light',
+  sidebarPinned: null,
+  sidebarHovered: false,
+  mobileNavOpen: false,
   pinned: [],
   flagged: [],
   escalated: [],

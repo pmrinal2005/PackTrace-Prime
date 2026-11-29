@@ -1,3 +1,5 @@
+'use client';
+
 import { useEffect, useRef } from 'react';
 import { cn } from '@/utils/cn';
 import { startStream } from '@/lib/stream';
@@ -29,12 +31,15 @@ import { EvidenceModal } from './components/overlays/EvidenceModal';
 
 export default function App() {
   const theme = useStore((s) => s.theme);
-  const pinned = useStore((s) => s.sidebarPinned);
+  const pinnedRaw = useStore((s) => s.sidebarPinned);
   const last = useStore((s) => s.lastEventAt);
   const conn = useStore((s) => s.connection);
   const now = useNow(1000);
   const stale = conn === 'live' && now - last > 10_000;
   const gPressed = useRef(0);
+
+  // Sidebar expands smoothly on hover without reflowing the main workspace; only push layout if explicitly pinned via Settings
+  const sidebarPinnedOpen = pinnedRaw === true;
 
   useEffect(() => startStream(), []);
   useEffect(() => applyTheme(theme), [theme]);
@@ -48,7 +53,7 @@ export default function App() {
         useStore.setState((s) => ({ palette: !s.palette }));
         return;
       }
-      if (e.key === 'Escape') useStore.setState({ palette: false, drawer: false, evidence: false, settings: false });
+      if (e.key === 'Escape') useStore.setState({ palette: false, drawer: false, evidence: false, settings: false, mobileNavOpen: false });
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '/') {
         e.preventDefault();
@@ -63,23 +68,32 @@ export default function App() {
   }, []);
 
   return (
-    <div className={cn('relative min-h-screen', stale && 'stale')} id="top">
+    <div className={cn('relative min-h-screen overflow-x-clip', stale && 'stale')} id="top">
       <Sidebar />
-      <main className={cn('relative z-10 px-3 pb-36 pt-4 md:pb-10 md:pl-[112px] md:pr-5', theme === 'dark' || pinned ? 'xl:pl-[256px]' : '', 'xl:pr-6')}>
-        <div className="mx-auto max-w-[1640px]">
+      <main
+        data-testid="main-workspace"
+        className={cn(
+          'relative z-10 px-3 pb-36 pt-3.5 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:pb-10 md:pr-5 xl:pr-6',
+          sidebarPinnedOpen ? 'md:pl-[260px]' : 'md:pl-[112px]',
+        )}
+      >
+        <div className="mx-auto max-w-[1720px]">
           <TopBar />
 
           {/* ---------- fold 1 ---------- */}
-          <div className="mt-4 grid grid-cols-1 gap-5 xl:grid-cols-12">
-            <div className="@container flex min-w-0 flex-col gap-5 xl:col-span-8">
+          <div className="mt-3.5 grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-stretch">
+            <div className="@container flex min-w-0 flex-col gap-4 xl:col-span-8">
               <HeroPassport />
-              <div className="grid grid-cols-1 gap-5 @[520px]:grid-cols-2 @[740px]:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 @[520px]:grid-cols-2 @[740px]:grid-cols-3">
                 <PackAnatomy />
                 <HealthGauge />
                 <div className="@[520px]:col-span-2 @[740px]:col-span-1"><PackStatusWrap /></div>
               </div>
             </div>
-            <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2 xl:col-span-4 xl:flex xl:flex-col">
+            <div
+              data-testid="right-panel"
+              className="grid min-w-0 grid-cols-1 gap-3.5 md:grid-cols-2 xl:col-span-4 xl:flex xl:flex-col"
+            >
               <AttributionAgent />
               <VerdictCard />
               <QuickActions />
@@ -87,10 +101,10 @@ export default function App() {
               <div className="md:col-span-2 xl:col-span-1"><LastSwapCard /></div>
             </div>
           </div>
-          <div className="mt-5"><BottomStrip /></div>
+          <div className="mt-4"><BottomStrip /></div>
 
           {/* ---------- fold 2 ---------- */}
-          <div className="mt-8 space-y-5">
+          <div className="mt-7 space-y-5">
             <CustodyTimeline />
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               <LiveMap />

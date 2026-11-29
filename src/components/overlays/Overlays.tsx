@@ -13,7 +13,7 @@ const SEV = { info: '#7C93B5', ok: '#4ADE80', warn: '#FB923C', critical: '#EF444
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return (
-    <div className="pointer-events-none fixed right-3 top-3 z-[100] flex w-[340px] max-w-[calc(100vw-24px)] flex-col gap-2">
+    <div className="pointer-events-none fixed right-3 top-16 z-[100] flex w-[330px] max-w-[calc(100vw-24px)] flex-col gap-2 md:top-3">
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div key={t.id} layout initial={{ opacity: 0, x: 80, scale: 0.95 }} animate={{ opacity: 1, x: 0, scale: 1 }} exit={{ opacity: 0, x: 80 }} transition={{ type: 'spring', stiffness: 380, damping: 30 }} role="status"
@@ -69,35 +69,37 @@ export function ReKeyMoment() {
       <AnimatePresence>
         {rk && (
           <motion.div key={rk.id} initial={{ opacity: 0, y: -24, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -16 }} onClick={() => useStore.setState({ rekey: null })}
-            className="pointer-events-auto w-[540px] max-w-full cursor-pointer rounded-3xl bg-[var(--bg)] p-4 shadow-2xl ring-1 ring-hair" style={{ backdropFilter: 'blur(24px)' }} role="status">
+            className="pointer-events-auto w-[560px] max-w-full cursor-pointer overflow-hidden rounded-3xl bg-[var(--bg)] p-4 shadow-2xl ring-1 ring-hair" style={{ backdropFilter: 'blur(24px)' }} role="status">
             <div className="flex items-center justify-between">
               <p className="flex items-center gap-2 text-[13px] font-semibold"><Repeat2 size={15} /> Atomic re-key <span className="num text-[11px] font-normal text-muted">@ {rk.station_id}</span></p>
               {rk.reordered && <span className="flex items-center gap-1 rounded-full bg-[#f59e0b]/20 px-2.5 py-1 text-[10.5px] font-semibold text-[#b45309] dark:text-[#fbbf24]"><Shuffle size={11} /> reordered</span>}
             </div>
-            <div className="relative mt-3 aspect-[520/150] w-full">
-              <svg viewBox="0 0 520 150" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+            <div className="relative mt-3 aspect-[520/140] w-full">
+              <svg viewBox="0 0 520 140" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
                 <defs><linearGradient id="rib" x1="0" x2="1"><stop offset="0" stopColor="#4ade80" stopOpacity=".2" /><stop offset="1" stopColor="#4ade80" /></linearGradient></defs>
-                <rect x="0" y="20" width="520" height="32" rx="12" fill="var(--tile)" />
-                <rect x="0" y="100" width="520" height="32" rx="12" fill="var(--tile)" />
-                <text x="12" y="40" fontSize="11" fontWeight="700" className="num" fill="var(--text)">{rk.from_vehicle ?? 'dock'}</text>
-                <text x="12" y="120" fontSize="11" fontWeight="700" className="num" fill="var(--text)">{rk.to_vehicle}</text>
-                <motion.path d="M118 36 C 118 -22, 330 -10, 330 114" fill="none" stroke="url(#rib)" strokeWidth="5" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 6px #4ade80)' }} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.5, delay: 0.25, ease: 'easeInOut' }} />
-                <motion.rect x="330" y="104" height="24" rx="8" fill="#4ade80" fillOpacity=".55" initial={{ width: 0 }} animate={{ width: 170 }} transition={{ delay: 1.9, duration: 0.9, ease: 'easeOut' }} />
+                <rect x="0" y="18" width="520" height="32" rx="12" fill="var(--tile)" />
+                <rect x="0" y="94" width="520" height="32" rx="12" fill="var(--tile)" />
+                <text x="12" y="38" fontSize="11" fontWeight="700" className="num" fill="var(--text)">{rk.from_vehicle ?? 'dock'}</text>
+                <text x="12" y="114" fontSize="11" fontWeight="700" className="num" fill="var(--text)">{rk.to_vehicle}</text>
+                <motion.path d="M118 34 C 118 -20, 310 -10, 310 108" fill="none" stroke="url(#rib)" strokeWidth="5" strokeLinecap="round" style={{ filter: 'drop-shadow(0 0 6px #4ade80)' }} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.5, delay: 0.25, ease: 'easeInOut' }} />
+                <motion.rect x="310" y="98" height="24" rx="8" fill="#4ade80" fillOpacity=".35" initial={{ width: 0 }} animate={{ width: 196 }} transition={{ delay: 1.9, duration: 0.9, ease: 'easeOut' }} />
               </svg>
-              <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 }} className="num absolute left-[24%] top-[-6%] rounded-full bg-[#4ade80]/20 px-2.5 py-1 text-[10.5px] font-semibold text-[#15803d] dark:text-[#4ade80]">key: {rk.to_vehicle} → {rk.battery_id}</motion.span>
+              <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.9 }} className="num absolute left-[24%] top-[-4%] rounded-full bg-[#4ade80]/20 px-2.5 py-0.5 text-[10px] font-semibold text-[#15803d] dark:text-[#4ade80]">key: {rk.to_vehicle} → {rk.battery_id}</motion.span>
               <motion.span
-                className="num absolute z-10 -ml-9 -mt-3 rounded-full bg-inv px-2.5 py-1 text-[11px] font-semibold text-invfg shadow-lg"
+                className="num absolute z-10 -ml-8 -mt-3 rounded-full bg-inv px-2.5 py-0.5 text-[10.5px] font-semibold text-invfg shadow-lg"
                 initial={{ left: '22.7%', top: '24%' }}
-                animate={{ left: ['22.7%', '22.7%', '40%', '63.5%', '63.5%'], top: ['24%', '4%', '-6%', '30%', '75%'], scale: [1, 1.12, 1.12, 1.05, 1] }}
+                animate={{ left: ['22.7%', '22.7%', '38%', '59.5%', '59.5%'], top: ['24%', '4%', '-6%', '30%', '77%'], scale: [1, 1.1, 1.1, 1.04, 1] }}
                 transition={{ duration: 1.7, delay: 0.2, times: [0, 0.18, 0.5, 0.82, 1], ease: 'easeInOut' }}
               >
                 {rk.battery_id}
               </motion.span>
-              <motion.span initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 2 }} className="num absolute left-[67%] top-[68%] whitespace-nowrap rounded-full bg-[#0a0a0a] px-2.5 py-1 text-[10.5px] font-semibold text-white dark:bg-white dark:text-black">
-                carried over · {rk.carried.cycles} cycles · {rk.carried.thermal_minutes} °C·min
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-muted">Counters travel with the battery key and never reset.</p>
+              <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 1.9 }} className="num rounded-full bg-[#0a0a0a] px-2.5 py-1 text-[10px] font-semibold text-white dark:bg-white dark:text-black">
+                {rk.carried.cycles} cycles · {rk.carried.thermal_minutes} °C·min
               </motion.span>
             </div>
-            <p className="mt-1 text-[11px] text-muted">Counters travel with the battery key and never reset. New custody segment opened on {rk.to_vehicle}.</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -165,7 +167,8 @@ export function CommandPalette() {
 /* ---------------- settings ---------------- */
 export function SettingsPanel() {
   const open = useStore((s) => s.settings);
-  const pinned = useStore((s) => s.sidebarPinned);
+  const pinnedRaw = useStore((s) => s.sidebarPinned);
+  const pinned = pinnedRaw === true;
   const radar = useStore((s) => s.stretchRadar);
   const scopeId = useStore((s) => s.scopeId);
   const close = () => useStore.setState({ settings: false });
@@ -183,7 +186,7 @@ export function SettingsPanel() {
             <div className="flex items-center justify-between"><h2 className="text-[17px] font-semibold">Settings</h2><button onClick={close} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full tile"><X size={14} /></button></div>
             <div className="mt-2 divide-y divide-hair">
               <Row label="Theme" sub="Light follows the Mercedes layout, dark the VinFast one"><ThemeToggle /></Row>
-              <Row label="Pin sidebar open" sub="Expanded labels on the light theme"><Sw on={pinned} set={() => useStore.setState({ sidebarPinned: !pinned })} /></Row>
+              <Row label="Pin side panel open" sub="Sidebar expands on hover by default; toggle to keep pinned"><Sw on={pinned} set={() => useStore.setState({ sidebarPinned: !pinned })} /></Row>
               <Row label="Station Safety Radar" sub="Feature flag: stretchRadar"><Sw on={radar} set={() => useStore.setState({ stretchRadar: !radar })} /></Row>
               <Row label="Network scope" sub="Filters fleet, grid and matrix">
                 <select value={scopeId} onChange={(e) => useStore.setState({ scopeId: e.target.value })} className="rounded-xl bg-tile px-3 py-2 text-[12.5px] ring-1 ring-hair" aria-label="Scope">
@@ -227,7 +230,7 @@ export function DemoDirector() {
             <p className="flex items-center gap-2 text-[13px] font-semibold"><Clapperboard size={15} /> Demo Director</p>
             <button onClick={close} aria-label="Close" className="grid h-7 w-7 place-items-center rounded-full tile"><X size={13} /></button>
           </div>
-          <p className="num mt-1 text-[11px] text-muted">{sim ? `Target ${sel ?? '…'}` : 'Mock simulator is off (VITE_MOCK=0)'}</p>
+          <p className="num mt-1 text-[11px] text-muted">{sim ? `Target ${sel ?? '…'}` : 'Mock simulator is off (NEXT_PUBLIC_MOCK=0)'}</p>
           <div className="mt-3 grid gap-1.5">
             {SCENARIOS.map((s) => (
               <button key={s.id} disabled={!sim || (s.id === 'contagion' && !useStore.getState().stretchRadar)} onClick={() => run(s.id)} className="tile flex items-center gap-3 px-3 py-2 text-left transition hover:-translate-y-px disabled:opacity-40">

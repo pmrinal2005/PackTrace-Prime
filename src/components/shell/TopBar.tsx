@@ -8,6 +8,7 @@ import { SCOPES, USER } from '@/lib/config';
 import { relTime } from '@/lib/format';
 import type { Lens } from '@/lib/types';
 import { Avatar } from '../ui';
+import { MobileSidebarButton } from './Sidebar';
 
 const LENSES: { id: Lens; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -149,13 +150,16 @@ export function TopBar() {
       </div>
       <div className="flex justify-center"><FleetLens /></div>
       <div className="flex flex-wrap items-center justify-between gap-2 xl:justify-end">
-        <div className="xl:hidden"><ConnectionChip /></div>
+        <div className="flex items-center gap-2 xl:hidden">
+          <MobileSidebarButton />
+          <ConnectionChip />
+        </div>
         <div className="flex items-center gap-2">
           <ScopePill />
           <BellPopover />
           <div className="relative">
             <span className="absolute -inset-[3px] rounded-full ring-2 ring-[#4ade80]/80" />
-            <Avatar name={USER.name} size={44} />
+            <Avatar name={USER.name} size={42} />
           </div>
         </div>
       </div>

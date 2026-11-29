@@ -13,9 +13,9 @@ export function LastSwapCard() {
   const [open, setOpen] = useState(false);
   if (!sw) return <Card i={5} className="p-5"><Skel className="h-14 w-full" /></Card>;
   return (
-    <Card i={5} className="p-5">
+    <Card i={5} className="p-4">
       <CardHead title="Last Swap Handoff" sub={`${sw.battery_inserted} carried over`} right={<Fresh topic="swap" />} />
-      <div className="tile mt-3 flex items-center gap-3 p-3">
+      <div className="tile mt-2.5 flex items-center gap-3 p-2.5">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-black/[.05] dark:bg-white/10"><Repeat2 size={16} strokeWidth={1.5} /></span>
         <motion.div key={sw.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} className="min-w-0 flex-1">
           <p className="num truncate text-[13.5px] font-semibold">{sw.old_vehicle ?? 'dock'} → {sw.vehicle_id}</p>

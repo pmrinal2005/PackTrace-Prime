@@ -3,14 +3,22 @@ import { useStore } from './store';
 import type { Snapshot, StreamEvent } from './types';
 
 /**
- * Stream adapter. Mock mode (default) runs the local simulator; set VITE_MOCK=0 to
+ * Stream adapter. Mock mode (default) runs the local simulator; set NEXT_PUBLIC_MOCK=0 to
  * consume `/api/snapshot` + `/api/stream` (SSE) instead. Cards only talk to the store,
  * so swapping adapters needs no UI changes.
  */
-const MOCK = (import.meta as unknown as { env: Record<string, string> }).env.VITE_MOCK !== '0';
+const MOCK = process.env.NEXT_PUBLIC_MOCK !== '0';
 
-export const sim = MOCK ? createSim() : null;
-if (sim) useStore.getState().hydrate(sim.snapshot());
+export let sim: ReturnType<typeof createSim> | null = null;
+
+function ensureSim() {
+  if (!MOCK) return null;
+  if (!sim) {
+    sim = createSim();
+    useStore.getState().hydrate(sim.snapshot());
+  }
+  return sim;
+}
 
 let queue: StreamEvent[] = [];
 const push = (e: StreamEvent) => queue.push(e);
@@ -27,6 +35,7 @@ export const streamControl = {
 };
 
 export function startStream() {
+  const activeSim = ensureSim();
   // flush batched events at ~4 Hz
   const flush = setInterval(() => {
     if (!queue.length) return;
@@ -36,9 +45,9 @@ export function startStream() {
   }, 250);
 
   let stopAdapter = () => {};
-  if (sim) {
-    sim.start(push);
-    stopAdapter = () => sim.stop();
+  if (activeSim) {
+    activeSim.start(push);
+    stopAdapter = () => activeSim.stop();
   } else {
     let es: EventSource | null = null;
     let attempt = 0;

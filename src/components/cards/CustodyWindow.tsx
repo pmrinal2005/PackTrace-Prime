@@ -66,30 +66,30 @@ export function CustodyWindow() {
   });
 
   return (
-    <Card id="custody-window" i={4} className="p-5">
+    <Card id="custody-window" i={4} className="p-4">
       <CardHead
         title="Custody Window"
         sub={fmtRange(range.start, range.end)}
-        right={<button onClick={() => { anchor.current = null; setActive(null); useStore.setState({ window: null, recomputedAt: Date.now() }); }} aria-label="Reset to current custody window" className="grid h-10 w-10 place-items-center rounded-xl tile transition hover:scale-105"><Pencil size={15} strokeWidth={1.5} /></button>}
+        right={<button onClick={() => { anchor.current = null; setActive(null); useStore.setState({ window: null, recomputedAt: Date.now() }); }} aria-label="Reset to current custody window" className="grid h-9 w-9 place-items-center rounded-xl tile transition hover:scale-105"><Pencil size={14} strokeWidth={1.5} /></button>}
       />
-      <div className="mt-4 grid grid-cols-7 gap-1">
+      <div className="mt-3 grid grid-cols-7 gap-1">
         {days.map((d, i) => {
           const sel = selected(d);
           const dt = new Date(d);
           const dens = density[i] / maxDensity;
           return (
-            <button key={d} onClick={() => clickDay(i)} aria-pressed={sel} className="flex flex-col items-center gap-1.5">
+            <button key={d} onClick={() => clickDay(i)} aria-pressed={sel} className="flex flex-col items-center gap-1">
               <span className="text-[9.5px] font-medium tracking-wide text-muted">{dt.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase()}</span>
-              <motion.span layout className={cn('num grid h-9 w-9 place-items-center rounded-full text-[13px] transition', sel ? 'bg-inv font-semibold text-invfg' : 'hover:bg-black/5 dark:hover:bg-white/10', d === today && !sel && 'ring-1 ring-current')}>
+              <motion.span layout className={cn('num grid h-8 w-8 place-items-center rounded-full text-[12.5px] transition', sel ? 'bg-inv font-semibold text-invfg' : 'hover:bg-black/5 dark:hover:bg-white/10', d === today && !sel && 'ring-1 ring-current')}>
                 {dt.getDate()}
               </motion.span>
-              <span title={`${density[i]} harsh events`} className="block rounded-full transition-all" style={{ width: 4 + dens * 8, height: 4 + dens * 8, background: dens > 0.66 ? '#ef4444' : dens > 0.33 ? '#fb923c' : density[i] ? '#facc15' : 'var(--hair)' }} />
+              <span title={`${density[i]} harsh events`} className="block rounded-full transition-all" style={{ width: 4 + dens * 7, height: 4 + dens * 7, background: dens > 0.66 ? '#ef4444' : dens > 0.33 ? '#fb923c' : density[i] ? '#facc15' : 'var(--hair)' }} />
             </button>
           );
         })}
       </div>
 
-      <div className="mt-3 grid grid-cols-4 gap-1.5">
+      <div className="mt-2.5 grid grid-cols-4 gap-1.5">
         {slots.map((sl) => {
           const on = !!win && win.start === sl.s && win.end === Math.min(sl.e, Date.now());
           const col = sl.seg ? VERDICT[sl.seg.verdict].color : undefined;

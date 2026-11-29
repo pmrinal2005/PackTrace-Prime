@@ -89,10 +89,15 @@ export function AttributionAgent() {
     } else explain();
   };
 
-  // auto-post new notes
+  // auto-post new notes arrived AFTER initial hydration
   useEffect(() => {
     const n = notes[0];
-    if (n && n.note_id !== lastNote.current) {
+    if (!n) return;
+    if (!lastNote.current) {
+      lastNote.current = n.note_id;
+      return;
+    }
+    if (n.note_id !== lastNote.current) {
       lastNote.current = n.note_id;
       seq.current++;
       setShown(0);
@@ -109,26 +114,26 @@ export function AttributionAgent() {
   const fresh = now - newNoteAt < 8000;
 
   return (
-    <Card i={2} className="p-5">
+    <Card i={2} className="p-4">
       <CardHead
         title={<span className="flex items-center gap-1.5"><Sparkles size={15} strokeWidth={1.7} /> Attribution Agent</span>}
         sub={`${todayNotes} notes drafted today`}
         right={
           <div className="flex items-center gap-2">
             {fresh && <span className="num flex items-center gap-1 rounded-full bg-[#4ade80]/20 px-2 py-0.5 text-[10px] font-semibold text-[#16a34a] dark:text-[#4ade80]"><span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#4ade80]" />new</span>}
-            <button onClick={() => (msg ? setMsg(null) : explain())} aria-label={msg ? 'Close agent panel' : 'Expand agent panel'} className="grid h-9 w-9 place-items-center rounded-xl tile transition hover:scale-105">
-              {msg ? <X size={15} /> : <Maximize2 size={14} />}
+            <button onClick={() => (msg ? setMsg(null) : explain())} aria-label={msg ? 'Close agent panel' : 'Expand agent panel'} className="grid h-8 w-8 place-items-center rounded-xl tile transition hover:scale-105">
+              {msg ? <X size={14} /> : <Maximize2 size={13} />}
             </button>
           </div>
         }
       />
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
         {tiles.map((t) => (
-          <button key={t.title} onClick={t.run} className="tile group flex flex-col items-start gap-2 p-3 text-left transition hover:-translate-y-0.5 hover:ring-1 hover:ring-hair">
-            <t.icon size={16} strokeWidth={1.5} className="transition group-hover:translate-x-0.5" />
-            <span className="leading-tight">
-              <span className="block text-[12.5px] font-semibold">{t.title}</span>
-              {t.sub ? <span className="num block truncate text-[10.5px] text-muted">{t.sub}</span> : <span className="skel mt-1 block h-2.5 w-20" />}
+          <button key={t.title} onClick={t.run} className="tile group flex flex-col items-start gap-1.5 p-2.5 text-left transition hover:-translate-y-0.5 hover:ring-1 hover:ring-hair">
+            <t.icon size={15} strokeWidth={1.5} className="transition group-hover:translate-x-0.5" />
+            <span className="leading-tight min-w-0 w-full">
+              <span className="block truncate text-[12px] font-semibold">{t.title}</span>
+              {t.sub ? <span className="num block truncate text-[10px] text-muted">{t.sub}</span> : <span className="skel mt-1 block h-2.5 w-20" />}
             </span>
           </button>
         ))}
@@ -137,16 +142,16 @@ export function AttributionAgent() {
       <AnimatePresence initial={false}>
         {msg && (
           <motion.div key={msg.id} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <div className="tile mt-3 p-3.5" aria-live="polite">
-              <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-muted"><Sparkles size={12} /> {msg.title}</p>
-              <p className="scroll-thin max-h-[150px] overflow-y-auto whitespace-pre-line text-[12.5px] leading-relaxed">
+            <div className="tile mt-2.5 p-3" aria-live="polite">
+              <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-muted"><Sparkles size={12} /> {msg.title}</p>
+              <p className="scroll-thin max-h-[135px] overflow-y-auto whitespace-pre-line text-[12px] leading-relaxed">
                 {msg.text.slice(0, shown)}
                 {shown < msg.text.length && <span className="ml-0.5 inline-block h-3.5 w-[2px] animate-pulse bg-current align-middle" />}
               </p>
               {shown >= msg.text.length && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <div className="mt-2 flex flex-wrap gap-1.5">
                   {msg.chips.map((c) => (
-                    <button key={c.metric} onClick={() => goTo('custody-timeline')} className="num rounded-full bg-black/[.06] px-2 py-1 text-[10px] text-muted transition hover:text-ink dark:bg-white/10">{c.label}</button>
+                    <button key={c.metric} onClick={() => goTo('custody-timeline')} className="num rounded-full bg-black/[.06] px-2 py-0.5 text-[10px] text-muted transition hover:text-ink dark:bg-white/10">{c.label}</button>
                   ))}
                 </div>
               )}
@@ -156,17 +161,17 @@ export function AttributionAgent() {
       </AnimatePresence>
 
       <form
-        className="mt-3 flex items-center gap-2 rounded-full tile py-1.5 pl-4 pr-1.5"
+        className="mt-2.5 flex items-center gap-2 rounded-full tile py-1 pl-3.5 pr-1"
         onSubmit={(e) => {
           e.preventDefault();
           if (q.trim()) ask(q);
           setQ('');
         }}
       >
-        <input id="agent-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the agent…" aria-label="Ask the attribution agent (press / to focus)" className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none" />
-        <button type="submit" aria-label="Send" className="grid h-8 w-8 place-items-center rounded-full btn-inv"><Send size={13} /></button>
+        <input id="agent-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the agent…" aria-label="Ask the attribution agent (press / to focus)" className="min-w-0 flex-1 bg-transparent text-[12px] outline-none" />
+        <button type="submit" aria-label="Send" className="grid h-7 w-7 shrink-0 place-items-center rounded-full btn-inv"><Send size={12} /></button>
       </form>
-      <div className="mt-2 flex justify-end"><Fresh topic="note" /></div>
+      <div className="mt-1.5 flex justify-end"><Fresh topic="note" /></div>
     </Card>
   );
 }
